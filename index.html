@@ -1,0 +1,1219 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Token Usage</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.7/dist/chart.umd.min.js"></script>
+<style>
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+:root {
+  --c-input: oklch(0.65 0.12 250);
+  --c-output: oklch(0.72 0.14 55);
+  --c-cache-read: oklch(0.58 0.10 165);
+  --c-cache-create: oklch(0.62 0.12 15);
+
+  --c-bg: oklch(0.16 0.01 250);
+  --c-surface: oklch(0.20 0.012 250);
+  --c-surface-raised: oklch(0.24 0.012 250);
+  --c-border: oklch(0.30 0.01 250);
+  --c-text: oklch(0.90 0.005 250);
+  --c-text-dim: oklch(0.60 0.005 250);
+  --c-text-bright: oklch(0.97 0.005 250);
+
+  --space-xs: 4px; --space-sm: 8px; --space-md: 16px; --space-lg: 24px; --space-xl: 32px; --space-2xl: 48px;
+  --radius-sm: 4px; --radius-md: 8px;
+  --font-body: 'Barlow', system-ui, sans-serif;
+  --font-mono: 'Fira Code', 'Cascadia Code', monospace;
+
+  /* Extended colorblind-safe palette for dynamic groupings (Tol muted) */
+  --palette-0: oklch(0.65 0.12 250);  /* steel blue */
+  --palette-1: oklch(0.72 0.14 55);   /* warm amber */
+  --palette-2: oklch(0.58 0.10 165);  /* teal */
+  --palette-3: oklch(0.62 0.12 15);   /* muted rose */
+  --palette-4: oklch(0.68 0.10 300);  /* soft purple */
+  --palette-5: oklch(0.70 0.12 120);  /* olive */
+  --palette-6: oklch(0.60 0.14 30);   /* burnt sienna */
+  --palette-7: oklch(0.75 0.08 200);  /* light cyan */
+  --palette-8: oklch(0.55 0.10 350);  /* dusty pink */
+  --palette-9: oklch(0.65 0.06 80);   /* khaki */
+  --palette-10: oklch(0.50 0.10 220); /* dark teal */
+  --palette-11: oklch(0.78 0.10 90);  /* sand */
+}
+
+@import url('https://fonts.googleapis.com/css2?family=Barlow:wght@400;500;600;700&family=Fira+Code:wght@400;500&display=swap');
+
+body { background: var(--c-bg); color: var(--c-text); font-family: var(--font-body); font-size: 14px; line-height: 1.5; }
+.shell { max-width: 1400px; margin: 0 auto; padding: var(--space-lg) var(--space-md); }
+
+header { display: flex; align-items: baseline; gap: var(--space-lg); margin-bottom: var(--space-lg); }
+header h1 { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; color: var(--c-text-bright); }
+header .meta { font-size: 0.8rem; color: var(--c-text-dim); font-family: var(--font-mono); }
+
+/* Controls */
+.ctrl-row { display: flex; gap: var(--space-sm); flex-wrap: wrap; align-items: center; margin-bottom: var(--space-sm); }
+.ctrl-row:last-child { margin-bottom: var(--space-lg); }
+
+.ctrl-row label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-text-dim); margin-right: var(--space-xs); }
+
+.ctrl-row button, .ctrl-row select, .ctrl-row input {
+  background: var(--c-surface); color: var(--c-text); border: 1px solid var(--c-border);
+  padding: var(--space-xs) var(--space-sm); border-radius: var(--radius-sm);
+  font-family: var(--font-body); font-size: 0.75rem; font-weight: 500;
+}
+.ctrl-row button { cursor: pointer; transition: background 0.12s, border-color 0.12s; }
+.ctrl-row button:hover { background: var(--c-surface-raised); border-color: oklch(0.40 0.01 250); }
+.ctrl-row button.active { background: var(--c-surface-raised); border-color: var(--c-input); color: var(--c-text-bright); }
+.ctrl-row select { min-width: 140px; }
+.ctrl-row input[type="datetime-local"] { font-family: var(--font-mono); font-size: 0.7rem; width: 180px; color-scheme: dark; }
+.ctrl-row .sep { color: var(--c-text-dim); font-size: 0.7rem; margin: 0 var(--space-xs); }
+
+.toggle-group { display: flex; gap: 2px; background: var(--c-bg); border-radius: var(--radius-sm); padding: 2px; }
+.toggle-group button { border: none; background: transparent; color: var(--c-text-dim); padding: var(--space-xs) var(--space-sm); border-radius: 3px; font-size: 0.7rem; }
+.toggle-group button.active { background: var(--c-surface-raised); color: var(--c-text-bright); border: none; }
+
+/* Gauges */
+.usage-gauges { display: flex; gap: var(--space-md); margin-bottom: var(--space-lg); }
+.gauge { flex: 1; background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius-md); padding: var(--space-sm) var(--space-md); }
+.gauge .gauge-label { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c-text-dim); display: flex; justify-content: space-between; margin-bottom: var(--space-xs); }
+.gauge .gauge-pct { font-family: var(--font-mono); color: var(--c-text-bright); }
+.gauge .gauge-bar { height: 5px; background: oklch(0.25 0.01 250); border-radius: 3px; overflow: hidden; }
+.gauge .gauge-fill { height: 100%; border-radius: 3px; transition: width 0.4s ease-out; }
+.gauge .gauge-sub { font-size: 0.65rem; color: var(--c-text-dim); margin-top: var(--space-xs); font-family: var(--font-mono); }
+.gauge-fill.low { background: var(--c-cache-read); }
+.gauge-fill.mid { background: var(--c-output); }
+.gauge-fill.high { background: var(--c-cache-create); }
+
+/* Metrics */
+.metrics { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: var(--space-sm); margin-bottom: var(--space-lg); }
+.metric { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius-md); padding: var(--space-sm) var(--space-md); }
+.metric .label { font-size: 0.65rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c-text-dim); margin-bottom: 2px; }
+.metric .value { font-size: 1.4rem; font-weight: 700; font-family: var(--font-mono); font-feature-settings: 'tnum'; color: var(--c-text-bright); line-height: 1.2; }
+.metric .sub { font-size: 0.7rem; color: var(--c-text-dim); margin-top: 2px; font-family: var(--font-mono); }
+.metric .swatch { display: inline-block; width: 8px; height: 8px; border-radius: 2px; margin-right: var(--space-xs); vertical-align: middle; }
+
+/* Chart */
+.chart-section { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius-md); padding: var(--space-md); margin-bottom: var(--space-lg); }
+.chart-controls { display: flex; gap: var(--space-md); align-items: center; margin-bottom: var(--space-md); flex-wrap: wrap; }
+.chart-controls label { font-size: 0.65rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-text-dim); }
+.chart-controls select { background: var(--c-surface-raised); color: var(--c-text); border: 1px solid var(--c-border); padding: 3px 8px; border-radius: var(--radius-sm); font-size: 0.7rem; font-family: var(--font-body); }
+.chart-canvas-wrap { position: relative; height: 320px; }
+.chart-canvas-wrap canvas { width: 100% !important; height: 100% !important; }
+
+/* Table */
+.table-wrap { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius-md); overflow-x: auto; }
+.table-header { display: flex; align-items: center; gap: var(--space-sm); padding: var(--space-sm) var(--space-md); }
+.table-header h3 { font-size: 0.7rem; font-weight: 600; text-transform: uppercase; letter-spacing: 0.06em; color: var(--c-text-dim); }
+.table-header .table-actions { margin-left: auto; display: flex; gap: var(--space-xs); align-items: center; }
+.table-header button { background: var(--c-surface-raised); color: var(--c-text-dim); border: 1px solid var(--c-border); padding: 2px 8px; border-radius: var(--radius-sm); font-size: 0.65rem; font-family: var(--font-body); cursor: pointer; }
+.table-header button:hover { color: var(--c-text); border-color: oklch(0.40 0.01 250); }
+.table-header button.active { border-color: var(--c-input); color: var(--c-text-bright); }
+
+/* Column picker dropdown */
+.col-picker { position: relative; }
+.col-picker-menu { display: none; position: absolute; right: 0; top: 100%; margin-top: 4px; background: var(--c-surface-raised); border: 1px solid var(--c-border); border-radius: var(--radius-md); padding: var(--space-xs) 0; z-index: 10; min-width: 180px; max-height: 400px; overflow-y: auto; }
+.col-picker-menu.open { display: block; }
+.col-picker-menu label { display: flex; align-items: center; gap: var(--space-sm); padding: 3px var(--space-md); font-size: 0.7rem; color: var(--c-text); cursor: pointer; white-space: nowrap; }
+.col-picker-menu label:hover { background: oklch(0.28 0.012 250); }
+.col-picker-menu input[type="checkbox"] { accent-color: var(--c-input); }
+
+table { border-collapse: collapse; font-size: 0.75rem; table-layout: fixed; }
+th { text-align: left; font-weight: 600; font-size: 0.65rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-text-dim); padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid var(--c-border); cursor: pointer; user-select: none; white-space: normal; line-height: 1.3; position: relative; }
+th:hover { color: var(--c-text); }
+th.sorted-asc::after { content: ' \25b2'; font-size: 0.55rem; }
+th.sorted-desc::after { content: ' \25bc'; font-size: 0.55rem; }
+th .resize-handle { position: absolute; right: 0; top: 0; bottom: 0; width: 5px; cursor: col-resize; }
+th .resize-handle:hover { background: var(--c-input); opacity: 0.4; }
+td { padding: var(--space-xs) var(--space-sm); border-bottom: 1px solid oklch(0.22 0.01 250); font-family: var(--font-mono); font-size: 0.7rem; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 0; }
+td.col-prompt { font-family: var(--font-body); }
+tr:hover td { background: oklch(0.22 0.012 250); }
+tbody tr { cursor: pointer; }
+.cost-col { color: var(--c-output); }
+
+/* Session detail modal */
+.modal-overlay { display: none; position: fixed; inset: 0; background: oklch(0.10 0.01 250 / 0.7); z-index: 100; padding: var(--space-lg); overflow-y: auto; }
+.modal-overlay.open { display: flex; align-items: flex-start; justify-content: center; }
+.modal { background: var(--c-surface); border: 1px solid var(--c-border); border-radius: var(--radius-md); max-width: 1000px; width: 100%; margin: auto; box-shadow: 0 12px 40px oklch(0.05 0.01 250 / 0.6); }
+.modal-head { display: flex; align-items: flex-start; gap: var(--space-md); padding: var(--space-md) var(--space-lg); border-bottom: 1px solid var(--c-border); position: sticky; top: 0; background: var(--c-surface); border-radius: var(--radius-md) var(--radius-md) 0 0; }
+.modal-head h2 { font-size: 1.05rem; font-weight: 700; color: var(--c-text-bright); letter-spacing: -0.01em; }
+.modal-head .sub { font-size: 0.7rem; color: var(--c-text-dim); font-family: var(--font-mono); margin-top: 2px; }
+.modal-close { margin-left: auto; background: var(--c-surface-raised); color: var(--c-text-dim); border: 1px solid var(--c-border); border-radius: var(--radius-sm); width: 26px; height: 26px; cursor: pointer; font-size: 1rem; line-height: 1; flex-shrink: 0; }
+.modal-close:hover { color: var(--c-text-bright); border-color: oklch(0.40 0.01 250); }
+.modal-body { padding: var(--space-md) var(--space-lg) var(--space-lg); }
+.modal-stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(120px, 1fr)); gap: var(--space-sm); margin-bottom: var(--space-md); }
+.modal-stats .st { background: var(--c-bg); border: 1px solid var(--c-border); border-radius: var(--radius-sm); padding: var(--space-xs) var(--space-sm); }
+.modal-stats .st .l { font-size: 0.6rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--c-text-dim); }
+.modal-stats .st .v { font-size: 1rem; font-weight: 700; font-family: var(--font-mono); color: var(--c-text-bright); }
+.turns-table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 0.7rem; table-layout: auto; }
+.turns-table th { position: sticky; top: 0; background: var(--c-surface); }
+.turns-table td { white-space: nowrap; max-width: none; border-bottom: 1px solid oklch(0.22 0.01 250); }
+.turns-table td.num { text-align: right; }
+.turns-table tr.subagent td:first-child { border-left: 2px solid var(--c-cache-read); }
+.turns-table .sub-tag { display: inline-block; font-size: 0.55rem; color: var(--c-cache-read); border: 1px solid var(--c-cache-read); border-radius: 2px; padding: 0 3px; margin-left: 4px; vertical-align: middle; }
+.turns-table tr:hover td { background: oklch(0.22 0.012 250); }
+.cost-cell { position: relative; min-width: 90px; }
+.cost-bar { position: relative; height: 12px; background: oklch(0.25 0.01 250); border-radius: 2px; overflow: hidden; margin-top: 2px; }
+.cost-bar-fill { position: absolute; inset: 0 auto 0 0; background: var(--c-output); border-radius: 2px; }
+.modal-note { font-size: 0.65rem; color: var(--c-text-dim); margin-top: var(--space-sm); font-family: var(--font-mono); }
+.modal-loading { padding: var(--space-2xl); text-align: center; color: var(--c-text-dim); }
+
+/* Expandable turn content */
+.turns-table td.caret-cell { width: 14px; color: var(--c-text-dim); text-align: center; }
+.turns-table tr.expanded td.caret-cell { color: var(--c-text-bright); }
+.turns-table tr.turn-row td { border-bottom: none; }
+.turns-table tr.turn-row + tr:not(.turn-detail) td { border-top: 1px solid oklch(0.22 0.01 250); }
+.turn-detail > td { padding: 0 var(--space-sm) var(--space-sm) 28px; background: var(--c-bg); }
+.tc { font-family: var(--font-mono); font-size: 0.68rem; line-height: 1.5; white-space: pre-wrap; word-break: break-word; max-width: 900px; }
+.tc-think { color: var(--c-text-dim); font-style: italic; border-left: 2px solid var(--c-border); padding: 4px 0 4px 8px; margin: 6px 0; }
+.tc-text { color: var(--c-text); padding: 4px 0; margin: 4px 0; }
+.tc-tool { margin: 6px 0; padding: 4px 0 4px 8px; border-left: 2px solid var(--c-input); }
+.tc-tname { color: var(--c-input); font-weight: 600; }
+.tc-targ { color: var(--c-text); }
+.tc-res { color: var(--c-text-dim); margin-top: 3px; padding-left: 8px; border-left: 1px dashed var(--c-border); }
+.tc-empty { color: var(--c-text-dim); font-style: italic; padding: 6px 0; }
+</style>
+</head>
+<body>
+<div class="shell">
+  <header>
+    <h1>Token Usage</h1>
+    <span class="meta" id="header-meta"></span>
+  </header>
+
+  <div class="usage-gauges" id="usage-gauges"></div>
+
+  <div class="ctrl-row">
+    <label>Presets</label>
+    <button data-preset="5hr">5hr Window</button>
+    <button data-preset="week">This Week</button>
+    <button data-preset="month">This Month</button>
+    <button data-preset="all">All Time</button>
+    <span class="sep">|</span>
+    <label>From</label>
+    <input type="datetime-local" id="time-start">
+    <label>To</label>
+    <input type="datetime-local" id="time-end">
+  </div>
+
+  <div class="ctrl-row">
+    <label>Project</label>
+    <select id="project-filter"><option value="">All</option></select>
+    <label>Model</label>
+    <select id="model-filter"><option value="">All</option></select>
+    <div style="margin-left:auto">
+      <div class="toggle-group">
+        <button data-view="tokens" class="active">Tokens</button>
+        <button data-view="cost">Cost</button>
+      </div>
+    </div>
+  </div>
+
+  <div class="metrics" id="metrics"></div>
+
+  <div class="chart-section">
+    <div class="chart-controls">
+      <label>X-Axis</label>
+      <select id="chart-x">
+        <option value="date">Date</option>
+        <option value="project">Project</option>
+        <option value="model">Model</option>
+        <option value="session">Session</option>
+        <option value="parent">Parent Session</option>
+      </select>
+      <label>Color</label>
+      <select id="chart-color">
+        <option value="type" selected>Usage Type</option>
+        <option value="project">Project</option>
+        <option value="model">Model</option>
+        <option value="date">Date</option>
+      </select>
+    </div>
+    <div class="chart-canvas-wrap">
+      <canvas id="chart-main"></canvas>
+    </div>
+  </div>
+
+  <div class="table-wrap" id="table-wrap">
+    <div class="table-header">
+      <h3>Sessions</h3>
+      <div class="table-actions">
+        <div class="toggle-group">
+          <button id="rollup-on" class="active" title="Merge subagents into parent session">Rolled Up</button>
+          <button id="rollup-off" title="Show subagents as separate rows">Flat</button>
+        </div>
+        <div class="col-picker">
+          <button id="col-picker-btn">Columns</button>
+          <div class="col-picker-menu" id="col-picker-menu"></div>
+        </div>
+        <button id="table-reset">Reset</button>
+      </div>
+    </div>
+    <table id="session-table">
+      <thead><tr id="table-thead"></tr></thead>
+      <tbody id="session-tbody"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal-overlay" id="detail-modal">
+  <div class="modal" id="detail-modal-inner"></div>
+</div>
+
+<script>
+// Per-model pricing ($ per 1M tokens)
+// Pricing per MTok (USD). Cache: 5m write = 1.25x input, 1h write = 2x input, read = 0.1x input.
+// Source: https://platform.claude.com/docs/en/about-claude/pricing (as of 2026-07-15)
+const MODEL_PRICING = {
+  'claude-fable-5':    { input: 10, output: 50, cache_read: 1.00, cache_create_5m: 12.50, cache_create_1h: 20 },
+  'claude-mythos-5':   { input: 10, output: 50, cache_read: 1.00, cache_create_5m: 12.50, cache_create_1h: 20 },
+  'claude-opus-4-8':   { input: 5, output: 25, cache_read: 0.50, cache_create_5m: 6.25, cache_create_1h: 10 },
+  'claude-opus-4-7':   { input: 5, output: 25, cache_read: 0.50, cache_create_5m: 6.25, cache_create_1h: 10 },
+  'claude-opus-4-6':   { input: 5, output: 25, cache_read: 0.50, cache_create_5m: 6.25, cache_create_1h: 10 },
+  'claude-opus-4-5':   { input: 5, output: 25, cache_read: 0.50, cache_create_5m: 6.25, cache_create_1h: 10 },
+  'claude-opus-4-1':   { input: 15, output: 75, cache_read: 1.50, cache_create_5m: 18.75, cache_create_1h: 30 },
+  'claude-opus-4-0':   { input: 15, output: 75, cache_read: 1.50, cache_create_5m: 18.75, cache_create_1h: 30 },
+  'claude-sonnet-5':   { input: 3, output: 15, cache_read: 0.30, cache_create_5m: 3.75, cache_create_1h: 6 },
+  'claude-sonnet-4-6': { input: 3, output: 15, cache_read: 0.30, cache_create_5m: 3.75, cache_create_1h: 6 },
+  'claude-sonnet-4-5': { input: 3, output: 15, cache_read: 0.30, cache_create_5m: 3.75, cache_create_1h: 6 },
+  'claude-sonnet-4':   { input: 3, output: 15, cache_read: 0.30, cache_create_5m: 3.75, cache_create_1h: 6 },
+  'claude-haiku-4-5':  { input: 1, output: 5, cache_read: 0.10, cache_create_5m: 1.25, cache_create_1h: 2 },
+  'claude-haiku-3-5':  { input: 0.80, output: 4, cache_read: 0.08, cache_create_5m: 1.00, cache_create_1h: 1.60 },
+  'claude-3-5-sonnet-20241022': { input: 3, output: 15, cache_read: 0.30, cache_create_5m: 3.75, cache_create_1h: 6 },
+  'claude-3-5-haiku-20241022':  { input: 0.80, output: 4, cache_read: 0.08, cache_create_5m: 1.00, cache_create_1h: 1.60 },
+};
+const DEFAULT_PRICING = { input: 5, output: 25, cache_read: 0.50, cache_create_5m: 6.25, cache_create_1h: 10 };
+
+function getPricing(model) {
+  if (!model) return DEFAULT_PRICING;
+  for (const [key, p] of Object.entries(MODEL_PRICING)) {
+    if (model.startsWith(key) || model.includes(key)) return p;
+  }
+  // Fuzzy match
+  if (model.includes('fable') || model.includes('mythos')) return MODEL_PRICING['claude-fable-5'];
+  if (model.includes('haiku')) return MODEL_PRICING['claude-haiku-4-5'];
+  if (model.includes('sonnet')) return MODEL_PRICING['claude-sonnet-5'];
+  if (model.includes('opus')) return MODEL_PRICING['claude-opus-4-8'];
+  return DEFAULT_PRICING;
+}
+const TOKEN_TYPES = ['input_tokens', 'output_tokens', 'cache_read', 'cache_create'];
+const TYPE_LABELS = { input_tokens: 'Input', output_tokens: 'Output', cache_read: 'Cache Read', cache_create: 'Cache Write' };
+const TYPE_COLORS = {};  // filled after CSS loads
+const PALETTE = [];      // filled after CSS loads
+
+let rawData = null;
+let allSessions = [];    // parent+subagent merged
+let rawEntries = [];     // individual entries (not merged) for fine-grained breakdowns
+let filtered = [];
+let anthropicUsage = null;
+let mainChart = null;
+
+let state = {
+  preset: 'week',
+  start: null,
+  end: null,
+  project: '',
+  model: '',
+  view: 'tokens',
+  sort: { key: 'time', dir: 'desc' },
+  chartX: 'date',
+  chartColor: 'type',
+  rollup: true,        // merge subagents into parent
+  columns: null,       // null = defaults, or array of column IDs
+  colWidths: null,     // { colId: px } overrides
+};
+
+function initColors() {
+  const cs = getComputedStyle(document.documentElement);
+  TYPE_COLORS.input_tokens = cs.getPropertyValue('--c-input').trim();
+  TYPE_COLORS.output_tokens = cs.getPropertyValue('--c-output').trim();
+  TYPE_COLORS.cache_read = cs.getPropertyValue('--c-cache-read').trim();
+  TYPE_COLORS.cache_create = cs.getPropertyValue('--c-cache-create').trim();
+  for (let i = 0; i < 12; i++) PALETTE.push(cs.getPropertyValue(`--palette-${i}`).trim());
+}
+
+// === Data ===
+
+async function loadData() {
+  initColors();
+  const [cacheResp, usageResp] = await Promise.all([
+    fetch('token-cache.json'),
+    fetch('anthropic-usage.json').catch(() => null),
+  ]);
+  rawData = await cacheResp.json();
+  if (usageResp && usageResp.ok) anthropicUsage = await usageResp.json();
+
+  buildSessions(rawData.sessions);
+  populateFilters();
+  applyPreset('5hr');
+}
+
+function buildSessions(raw) {
+  // Build both merged (allSessions) and raw entries (rawEntries)
+  const bySession = {};
+  rawEntries = [];
+
+  for (const [path, entry] of Object.entries(raw)) {
+    const isSubagent = path.includes('/subagents/');
+    const sid = entry.session_id || path;
+
+    // Raw entry (for per-file breakdowns)
+    rawEntries.push({ ...entry, path, isSubagent, parentSession: sid });
+
+    if (!bySession[sid]) {
+      bySession[sid] = {
+        session_id: sid, project: entry.project,
+        input_tokens: 0, output_tokens: 0, cache_read: 0, cache_create: 0, cache_create_5m: 0, cache_create_1h: 0,
+        api_calls: 0, models: new Set(), first_ts: entry.first_ts, last_ts: entry.last_ts,
+        first_prompt: null, version: entry.version, entrypoint: entry.entrypoint,
+        subagent_count: 0, paths: [],
+      };
+    }
+    const s = bySession[sid];
+    s.input_tokens += entry.input_tokens;
+    s.output_tokens += entry.output_tokens;
+    s.cache_read += entry.cache_read;
+    s.cache_create += entry.cache_create;
+    s.cache_create_5m += entry.cache_create_5m || 0;
+    s.cache_create_1h += entry.cache_create_1h || 0;
+    s.api_calls += entry.api_calls;
+    (entry.models || []).forEach(m => s.models.add(m));
+    s.paths.push(path);
+
+    if (isSubagent) { s.subagent_count++; }
+    else {
+      if (entry.project && preferProject(s.project, entry.project)) s.project = entry.project;
+      s.first_prompt = entry.first_prompt || s.first_prompt;
+      s.version = entry.version || s.version;
+      s.entrypoint = entry.entrypoint || s.entrypoint;
+    }
+    if (entry.first_ts && (!s.first_ts || entry.first_ts < s.first_ts)) s.first_ts = entry.first_ts;
+    if (entry.last_ts && (!s.last_ts || entry.last_ts > s.last_ts)) s.last_ts = entry.last_ts;
+  }
+
+  allSessions = Object.values(bySession)
+    .map(s => ({ ...s, models: [...s.models] }))
+    .filter(s => s.api_calls > 0)
+    .sort((a, b) => (b.last_ts || '').localeCompare(a.last_ts || ''));
+}
+
+function populateFilters() {
+  // Group by base project for a cleaner filter dropdown
+  const baseProjects = [...new Set(allSessions.map(s => baseProject(s.project)).filter(p => p !== '--'))].sort();
+  const pSel = document.getElementById('project-filter');
+  for (const p of baseProjects) { const o = document.createElement('option'); o.value = p; o.textContent = p; pSel.appendChild(o); }
+
+  const models = [...new Set(allSessions.flatMap(s => s.models))].sort();
+  const mSel = document.getElementById('model-filter');
+  for (const m of models) { const o = document.createElement('option'); o.value = m; o.textContent = m; mSel.appendChild(o); }
+}
+
+// === Presets ===
+
+function applyPreset(preset) {
+  state.preset = preset;
+  const now = new Date();
+  let start, end = now;
+
+  if (preset === '5hr') {
+    if (anthropicUsage?.five_hour?.resets_at) {
+      const r = new Date(anthropicUsage.five_hour.resets_at);
+      start = new Date(r.getTime() - 5 * 3600000);
+    } else {
+      start = new Date(now.getTime() - 5 * 3600000);
+    }
+  } else if (preset === 'week') {
+    // 7-day rolling window ending at the next reset
+    if (anthropicUsage?.seven_day?.resets_at) {
+      const resetAt = new Date(anthropicUsage.seven_day.resets_at);
+      start = new Date(resetAt.getTime() - 7 * 24 * 3600000);
+    } else {
+      start = getAnthropicWeekStart(now);
+    }
+  } else if (preset === 'month') {
+    start = new Date(now.getFullYear(), now.getMonth(), 1);
+  } else {
+    start = new Date('2024-01-01');
+  }
+
+  state.start = start;
+  state.end = end;
+  syncTimeInputs();
+  refresh();
+
+  document.querySelectorAll('[data-preset]').forEach(b => b.classList.toggle('active', b.dataset.preset === preset));
+}
+
+function getAnthropicWeekStart(now) {
+  const candidate = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate(), 3));
+  const day = candidate.getUTCDay();
+  const off = (day - 4 + 7) % 7;
+  candidate.setUTCDate(candidate.getUTCDate() - off);
+  if (candidate.getTime() > now.getTime()) candidate.setUTCDate(candidate.getUTCDate() - 7);
+  return candidate;
+}
+
+function syncTimeInputs() {
+  document.getElementById('time-start').value = toLocalISO(state.start);
+  document.getElementById('time-end').value = toLocalISO(state.end);
+}
+
+function toLocalISO(d) {
+  const off = d.getTimezoneOffset();
+  const local = new Date(d.getTime() - off * 60000);
+  return local.toISOString().slice(0, 16);
+}
+
+// === Filtering ===
+
+function filterSessions() {
+  filtered = allSessions.filter(s => {
+    if (!s.last_ts) return false;
+    const t = new Date(s.last_ts);
+    if (state.start && t < state.start) return false;
+    if (state.end && t > state.end) return false;
+    if (state.project && baseProject(s.project) !== state.project) return false;
+    if (state.model && !s.models.includes(state.model)) return false;
+    return true;
+  });
+}
+
+function getFilteredEntries() {
+  return rawEntries.filter(e => {
+    if (!e.last_ts) return false;
+    const t = new Date(e.last_ts);
+    if (state.start && t < state.start) return false;
+    if (state.end && t > state.end) return false;
+    if (state.project && baseProject(e.project) !== state.project) return false;
+    if (state.model && !(e.models || []).includes(state.model)) return false;
+    return e.api_calls > 0;
+  });
+}
+
+// === Rendering ===
+
+function refresh() {
+  filterSessions();
+  renderGauges();
+  renderMetrics();
+  renderMainChart();
+  renderTable();
+  renderMeta();
+}
+
+function renderMeta() {
+  document.getElementById('header-meta').textContent = `${filtered.length} of ${allSessions.length} sessions`;
+}
+
+function renderGauges() {
+  const el = document.getElementById('usage-gauges');
+  if (!anthropicUsage) { el.innerHTML = ''; return; }
+  const gauges = [];
+  if (anthropicUsage.five_hour) gauges.push(makeGauge('Session (5hr)', anthropicUsage.five_hour));
+  if (anthropicUsage.seven_day) gauges.push(makeGauge('Weekly', anthropicUsage.seven_day));
+  if (anthropicUsage.seven_day_sonnet?.utilization > 0) gauges.push(makeGauge('Sonnet', anthropicUsage.seven_day_sonnet));
+  const fetchedAt = anthropicUsage.fetched_at ? timeAgo(new Date(anthropicUsage.fetched_at)) : '';
+  el.innerHTML = gauges.join('') + (fetchedAt ? `<div style="flex:0;align-self:center;font-size:0.6rem;color:var(--c-text-dim);font-family:var(--font-mono);white-space:nowrap">${fetchedAt}</div>` : '');
+}
+
+function makeGauge(label, data) {
+  const pct = Math.round(data.utilization);
+  const r = new Date(data.resets_at); const diff = r - Date.now();
+  const hrs = Math.floor(diff / 3600000); const mins = Math.floor((diff % 3600000) / 60000);
+  const rst = diff > 0 ? `resets ${hrs}h ${mins}m` : 'reset';
+  const tier = pct >= 80 ? 'high' : pct >= 50 ? 'mid' : 'low';
+  return `<div class="gauge"><div class="gauge-label"><span>${label}</span><span class="gauge-pct">${pct}%</span></div><div class="gauge-bar"><div class="gauge-fill ${tier}" style="width:${pct}%"></div></div><div class="gauge-sub">${rst}</div></div>`;
+}
+
+function renderMetrics() {
+  const t = sumTokens(filtered);
+  const el = document.getElementById('metrics');
+  // Compute per-type costs from raw entries for accuracy
+  const entries = getFilteredEntries();
+  const typeCosts = { input: 0, output: 0, cache_read: 0, cache_create: 0 };
+  for (const e of entries) {
+    const p = getPricing(e.models && e.models[0]);
+    typeCosts.input += (e.input_tokens / 1e6) * p.input;
+    typeCosts.output += (e.output_tokens / 1e6) * p.output;
+    typeCosts.cache_read += (e.cache_read / 1e6) * p.cache_read;
+    typeCosts.cache_create += cacheWriteCost(e, p);
+  }
+  const totalC = typeCosts.input + typeCosts.output + typeCosts.cache_read + typeCosts.cache_create;
+
+  if (state.view === 'cost') {
+    el.innerHTML = mc('Total Cost', fmtDollars(totalC), '') +
+      mc('Input', fmtDollars(typeCosts.input), fmtTokens(t.input_tokens), '--c-input') +
+      mc('Output', fmtDollars(typeCosts.output), fmtTokens(t.output_tokens), '--c-output') +
+      mc('Cache Read', fmtDollars(typeCosts.cache_read), fmtTokens(t.cache_read), '--c-cache-read') +
+      mc('Cache Write', fmtDollars(typeCosts.cache_create), fmtTokens(t.cache_create), '--c-cache-create');
+  } else {
+    el.innerHTML = mc('API Calls', fmtNum(t.api_calls), `${filtered.length} sessions`) +
+      mc('Input', fmtTokens(t.input_tokens), fmtDollars(typeCosts.input), '--c-input') +
+      mc('Output', fmtTokens(t.output_tokens), fmtDollars(typeCosts.output), '--c-output') +
+      mc('Cache Read', fmtTokens(t.cache_read), fmtDollars(typeCosts.cache_read), '--c-cache-read') +
+      mc('Cache Write', fmtTokens(t.cache_create), fmtDollars(typeCosts.cache_create), '--c-cache-create');
+  }
+}
+
+function mc(label, value, sub, colorVar) {
+  const sw = colorVar ? `<span class="swatch" style="background:var(${colorVar})"></span>` : '';
+  return `<div class="metric"><div class="label">${sw}${label}</div><div class="value">${value}</div>${sub ? `<div class="sub">${sub}</div>` : ''}</div>`;
+}
+
+// === Main Chart ===
+
+function renderMainChart() {
+  const xAxis = state.chartX;
+  const colorBy = state.chartColor;
+  const entries = getFilteredEntries();
+
+  // Build pivot: { xKey -> { colorKey -> { input_tokens, output_tokens, cache_read, cache_create } } }
+  const pivot = {};
+  const colorKeys = new Set();
+  const xKeys = new Set();
+
+  // When model is an axis, use by_model for accurate per-model attribution
+  const modelIsAxis = xAxis === 'model' || colorBy === 'model';
+
+  for (const e of entries) {
+    // If model is involved and we have per-model data, emit one row per model
+    const modelRows = (modelIsAxis && e.by_model && Object.keys(e.by_model).length)
+      ? Object.entries(e.by_model).map(([m, d]) => ({ ...e, models: [m], input_tokens: d.input, output_tokens: d.output, cache_read: d.cache_read, cache_create: d.cache_create, api_calls: d.api_calls }))
+      : [e];
+
+    for (const row of modelRows) {
+      const xVals = getGroupValues(row, xAxis);
+      const cVals = colorBy === 'type' ? TOKEN_TYPES : getGroupValues(row, colorBy);
+
+      for (const x of xVals) {
+        xKeys.add(x);
+        if (!pivot[x]) pivot[x] = {};
+
+        if (colorBy === 'type') {
+          const p = getPricing(row.models?.[0]);
+          for (const typ of TOKEN_TYPES) {
+            colorKeys.add(typ);
+            if (!pivot[x][typ]) pivot[x][typ] = 0;
+            const val = row[typ];
+            if (state.view === 'cost') {
+              if (typ === 'cache_create') pivot[x][typ] += cacheWriteCost(row, p);
+              else { const pk = typ === 'input_tokens' ? 'input' : typ === 'output_tokens' ? 'output' : typ; pivot[x][typ] += (val / 1e6) * p[pk]; }
+            } else {
+              pivot[x][typ] += val;
+            }
+          }
+        } else {
+          for (const c of cVals) {
+            colorKeys.add(c);
+            if (!pivot[x][c]) pivot[x][c] = 0;
+            const total = row.input_tokens + row.output_tokens + row.cache_read + row.cache_create;
+            pivot[x][c] += state.view === 'cost' ? totalCostEntry(row) : total;
+          }
+        }
+      }
+    }
+  }
+
+  // Sort x-axis
+  let sortedX = [...xKeys];
+  if (xAxis === 'date') sortedX.sort();
+  else sortedX.sort((a, b) => {
+    // Sort by total descending
+    const sumA = Object.values(pivot[a] || {}).reduce((s, v) => s + v, 0);
+    const sumB = Object.values(pivot[b] || {}).reduce((s, v) => s + v, 0);
+    return sumB - sumA;
+  });
+
+  // Limit x-axis to top 30 for readability
+  if (sortedX.length > 30 && xAxis !== 'date') sortedX = sortedX.slice(0, 30);
+
+  const sortedColors = colorBy === 'type' ? TOKEN_TYPES : [...colorKeys].sort();
+
+  // Build datasets
+  const datasets = sortedColors.map((ck, i) => ({
+    label: colorBy === 'type' ? TYPE_LABELS[ck] : ck,
+    data: sortedX.map(x => (pivot[x] || {})[ck] || 0),
+    backgroundColor: colorBy === 'type' ? TYPE_COLORS[ck] : PALETTE[i % PALETTE.length],
+    borderWidth: 0,
+    borderRadius: 2,
+  }));
+
+  // Labels
+  const labels = sortedX.map(x => {
+    if (xAxis === 'date') { const d = new Date(x + 'T00:00:00Z'); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }
+    if (xAxis === 'project') return prettyProject(x);
+    if (xAxis === 'session' || xAxis === 'parent') return x.slice(0, 8) + '...';
+    return x;
+  });
+
+  if (mainChart) mainChart.destroy();
+  const cs = getComputedStyle(document.documentElement);
+  mainChart = new Chart(document.getElementById('chart-main'), {
+    type: 'bar',
+    data: { labels, datasets },
+    options: {
+      responsive: true,
+      maintainAspectRatio: false,
+      animation: { duration: 250, easing: 'easeOutQuart' },
+      scales: {
+        x: { stacked: true, ticks: { color: cs.getPropertyValue('--c-text-dim').trim(), font: { family: 'Barlow', size: 10 }, maxRotation: 45 }, grid: { display: false } },
+        y: { stacked: true, ticks: { color: cs.getPropertyValue('--c-text-dim').trim(), font: { family: 'Fira Code', size: 10 }, callback: v => state.view === 'cost' ? '$' + fmtNum(v) : fmtTokensShort(v) }, grid: { color: cs.getPropertyValue('--c-border').trim() } },
+      },
+      plugins: {
+        legend: { position: 'bottom', labels: { color: cs.getPropertyValue('--c-text-dim').trim(), font: { family: 'Barlow', size: 10 }, padding: 12, usePointStyle: true, pointStyleWidth: 8 } },
+        tooltip: { callbacks: { label: ctx => { const v = ctx.raw; if (!v) return null; return `${ctx.dataset.label}: ${state.view === 'cost' ? fmtDollars(v) : fmtTokens(v)}`; } } },
+      },
+    },
+  });
+}
+
+function getGroupValues(entry, dimension) {
+  if (dimension === 'date') return entry.first_ts ? [entry.first_ts.slice(0, 10)] : ['unknown'];
+  if (dimension === 'project') return [baseProject(entry.project) || 'unknown'];
+  if (dimension === 'model') return (entry.models && entry.models.length) ? entry.models : ['unknown'];
+  if (dimension === 'session') return [entry.session_id || entry.path || 'unknown'];
+  if (dimension === 'parent') return [entry.parentSession || entry.session_id || 'unknown'];
+  return ['unknown'];
+}
+
+// === Table Column System ===
+
+const ALL_COLUMNS = [
+  { id: 'time',         label: 'Time',         width: 120, default: true,  get: s => { const t = s.first_ts ? new Date(s.first_ts) : null; return t ? t.toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZone:'America/Los_Angeles' }) : '--'; }, sort: s => s.first_ts || '' },
+  { id: 'session_id',   label: 'Session ID',   width: 100, default: false, get: s => s.session_id ? s.session_id.slice(0,8) : '--', sort: s => s.session_id || '', cls: '' },
+  { id: 'is_subagent',  label: 'Subagent',     width: 70,  default: false, get: s => s._isSubagent ? 'yes' : 'no', sort: s => s._isSubagent ? 1 : 0 },
+  { id: 'root_session', label: 'Root Session',  width: 100, default: false, get: s => s._parentSession ? s._parentSession.slice(0,8) : '--', sort: s => s._parentSession || '' },
+  { id: 'project',      label: 'Project',      width: 110, default: true,  get: s => prettyProject(s.project), sort: s => s.project || '' },
+  { id: 'model',        label: 'Model',        width: 90,  default: true,  get: s => s.models.length ? s.models.map(shortModel).join('<br>') : '--', sort: s => s.models.join(',') || '', html: true },
+  { id: 'prompt',       label: 'First Prompt',  width: 250, default: true,  get: s => escHtml(cleanPrompt(s.first_prompt).slice(0, 120)), sort: s => s.first_prompt || '', cls: 'col-prompt', html: true, title: s => s.first_prompt || '' },
+  { id: 'calls',        label: 'Calls',        width: 65,  default: true,  get: s => { const a = s.subagent_count ? ` +${s.subagent_count}` : ''; return `${s.api_calls}${a}`; }, sort: s => s.api_calls, align: 'right' },
+  { id: 'input',        label: 'Input',        width: 70,  default: true,  get: s => fmtTokensShort(s.input_tokens), sort: s => s.input_tokens, align: 'right' },
+  { id: 'output',       label: 'Output',       width: 70,  default: true,  get: s => fmtTokensShort(s.output_tokens), sort: s => s.output_tokens, align: 'right' },
+  { id: 'cache_read',   label: 'Cache Read',   width: 80,  default: true,  get: s => fmtTokensShort(s.cache_read), sort: s => s.cache_read, align: 'right' },
+  { id: 'cache_create', label: 'Cache Write',  width: 80,  default: true,  get: s => fmtTokensShort(s.cache_create), sort: s => s.cache_create, align: 'right' },
+  { id: 'cost',         label: 'Cost',         width: 65,  default: true,  get: s => fmtDollars(totalCost(s)), sort: s => totalCost(s), align: 'right', cls: 'cost-col' },
+  { id: 'version',      label: 'Version',      width: 70,  default: false, get: s => s.version || '--', sort: s => s.version || '' },
+  { id: 'entrypoint',   label: 'Entrypoint',   width: 80,  default: false, get: s => s.entrypoint || '--', sort: s => s.entrypoint || '' },
+];
+
+const DEFAULT_VISIBLE = ALL_COLUMNS.filter(c => c.default).map(c => c.id);
+const COL_MAP = Object.fromEntries(ALL_COLUMNS.map(c => [c.id, c]));
+
+function getVisibleColumns() {
+  return (state.columns || DEFAULT_VISIBLE).map(id => COL_MAP[id]).filter(Boolean);
+}
+
+function buildColumnPicker() {
+  const menu = document.getElementById('col-picker-menu');
+  menu.innerHTML = ALL_COLUMNS.map(c => {
+    const checked = (state.columns || DEFAULT_VISIBLE).includes(c.id) ? 'checked' : '';
+    return `<label><input type="checkbox" value="${c.id}" ${checked}> ${c.label}</label>`;
+  }).join('');
+
+  menu.querySelectorAll('input').forEach(cb => {
+    cb.addEventListener('change', () => {
+      const visible = [...menu.querySelectorAll('input:checked')].map(x => x.value);
+      state.columns = visible;
+      renderTable();
+      stateToURL();
+    });
+  });
+}
+
+function renderTable() {
+  const cols = getVisibleColumns();
+  const thead = document.getElementById('table-thead');
+  const tbody = document.getElementById('session-tbody');
+
+  // Build thead — scale to fill container when no custom widths
+  const hasCustomWidths = state.colWidths && Object.keys(state.colWidths).length > 0;
+  const wrapWidth = document.getElementById('table-wrap').clientWidth;
+  const baseTotal = cols.reduce((s, c) => s + c.width, 0);
+  const scale = (!hasCustomWidths && wrapWidth > baseTotal) ? wrapWidth / baseTotal : 1;
+
+  thead.innerHTML = cols.map(c => {
+    const sortCls = state.sort.key === c.id ? (state.sort.dir === 'asc' ? 'sorted-asc' : 'sorted-desc') : '';
+    const w = state.colWidths?.[c.id] || Math.round(c.width * scale);
+    const style = `style="width:${w}px${c.align ? ';text-align:'+c.align : ''}"`;
+    return `<th data-sort="${c.id}" class="${sortCls}" ${style}>${c.label}<span class="resize-handle"></span></th>`;
+  }).join('');
+
+  // Attach sort handlers
+  thead.querySelectorAll('th[data-sort]').forEach(th => {
+    th.addEventListener('click', e => {
+      if (e.target.classList.contains('resize-handle')) return;
+      const k = th.dataset.sort;
+      if (state.sort.key === k) state.sort.dir = state.sort.dir === 'desc' ? 'asc' : 'desc';
+      else state.sort = { key: k, dir: 'desc' };
+      renderTable(); stateToURL();
+    });
+  });
+
+  // Attach resize handles
+  thead.querySelectorAll('.resize-handle').forEach(handle => {
+    handle.addEventListener('mousedown', e => {
+      e.preventDefault();
+      const th = handle.parentElement;
+      const colId = th.dataset.sort;
+      const startX = e.clientX;
+      const startW = th.offsetWidth;
+      const onMove = ev => {
+        const w = Math.max(40, startW + ev.clientX - startX);
+        th.style.width = w + 'px';
+        if (!state.colWidths) state.colWidths = {};
+        state.colWidths[colId] = w;
+      };
+      const onUp = () => { document.removeEventListener('mousemove', onMove); document.removeEventListener('mouseup', onUp); };
+      document.addEventListener('mousemove', onMove);
+      document.addEventListener('mouseup', onUp);
+    });
+  });
+
+  // Get display data — use flat entries if rollup is off
+  const data = state.rollup === false ? getFlatFiltered() : filtered;
+  const sorted = [...data].sort((a, b) => {
+    const col = COL_MAP[state.sort.key];
+    if (!col) return 0;
+    const dir = state.sort.dir === 'asc' ? 1 : -1;
+    const va = col.sort(a), vb = col.sort(b);
+    return va < vb ? -dir : va > vb ? dir : 0;
+  });
+
+  tableRows = sorted.slice(0, 300);
+  tbody.innerHTML = tableRows.map((s, i) => {
+    return `<tr data-ri="${i}">` + cols.map(c => {
+      const val = c.get(s);
+      const style = c.align ? `style="text-align:${c.align}"` : '';
+      const cls = c.cls ? `class="${c.cls}"` : '';
+      const title = c.title ? `title="${escHtml(c.title(s))}"` : '';
+      return `<td ${cls} ${style} ${title}>${val}</td>`;
+    }).join('') + '</tr>';
+  }).join('');
+}
+
+let tableRows = [];
+
+function getFlatFiltered() {
+  // Return individual entries (not merged) with session-like shape
+  return getFilteredEntries().map(e => ({
+    ...e,
+    models: e.models || [],
+    _isSubagent: e.isSubagent,
+    _parentSession: e.parentSession,
+    subagent_count: 0,
+  }));
+}
+
+// === Helpers ===
+
+function sumTokens(list) {
+  const t = { input_tokens: 0, output_tokens: 0, cache_read: 0, cache_create: 0, api_calls: 0 };
+  for (const s of list) { t.input_tokens += s.input_tokens; t.output_tokens += s.output_tokens; t.cache_read += s.cache_read; t.cache_create += s.cache_create; t.api_calls += s.api_calls; }
+  return t;
+}
+
+function cost(tokens, type, model) { return (tokens / 1e6) * getPricing(model)[type]; }
+function cacheWriteCost(entry, pricing) {
+  // Use 5m/1h split if available, otherwise assume all 1h
+  const cc5m = entry.cache_create_5m || 0;
+  const cc1h = entry.cache_create_1h || 0;
+  if (cc5m || cc1h) return (cc5m / 1e6) * pricing.cache_create_5m + (cc1h / 1e6) * pricing.cache_create_1h;
+  return (entry.cache_create / 1e6) * pricing.cache_create_1h;
+}
+function totalCost(s) {
+  const m = s.models && s.models[0];
+  const p = getPricing(m);
+  return (s.input_tokens / 1e6) * p.input + (s.output_tokens / 1e6) * p.output + (s.cache_read / 1e6) * p.cache_read + cacheWriteCost(s, p);
+}
+function totalCostEntry(e) {
+  const m = e.models && e.models[0];
+  const p = getPricing(m);
+  return (e.input_tokens / 1e6) * p.input + (e.output_tokens / 1e6) * p.output + (e.cache_read / 1e6) * p.cache_read + cacheWriteCost(e, p);
+}
+function costForFiltered() {
+  // Accurate cost using raw entries with per-file model info
+  let total = 0;
+  for (const e of getFilteredEntries()) total += totalCostEntry(e);
+  return total;
+}
+
+// === Session Detail Modal ===
+
+// Mirror of turns_id() in scripts/token-scanner.py — must agree byte-for-byte.
+function turnsId(path) {
+  const marker = '/projects/';
+  const idx = path.indexOf(marker);
+  const rel = idx >= 0 ? path.slice(idx + marker.length) : path.split('/').pop();
+  return rel.replace(/[^A-Za-z0-9-]/g, '_');
+}
+
+// Cost of a single turn record {t,m,i,o,r,c,c5,c1} from a sidecar.
+function turnCost(t) {
+  const p = getPricing(t.m);
+  const cw = (t.c5 || t.c1)
+    ? (t.c5 || 0) / 1e6 * p.cache_create_5m + (t.c1 || 0) / 1e6 * p.cache_create_1h
+    : (t.c || 0) / 1e6 * p.cache_create_1h;
+  return (t.i || 0) / 1e6 * p.input + (t.o || 0) / 1e6 * p.output + (t.r || 0) / 1e6 * p.cache_read + cw;
+}
+
+async function openSessionDetail(row) {
+  // A rolled-up row carries s.paths (all files); a flat row carries a single s.path.
+  const paths = row.paths && row.paths.length ? row.paths : (row.path ? [row.path] : []);
+  const overlay = document.getElementById('detail-modal');
+  const inner = document.getElementById('detail-modal-inner');
+  const title = prettyProject(row.project);
+  const sid = row.session_id ? row.session_id.slice(0, 8) : '--';
+
+  overlay.classList.add('open');
+  inner.innerHTML = `<div class="modal-loading">Loading ${paths.length} file(s)…</div>`;
+
+  // Fetch every file's turn sidecar; tag turns from subagent files.
+  const results = await Promise.all(paths.map(async p => {
+    try {
+      const r = await fetch('turns/' + turnsId(p) + '.json');
+      if (!r.ok) return [];
+      const arr = await r.json();
+      const isSub = p.includes('/subagents/');
+      return arr.map(t => ({ ...t, _sub: isSub }));
+    } catch { return []; }
+  }));
+
+  const turns = results.flat().sort((a, b) => (a.t || '').localeCompare(b.t || ''));
+  renderSessionDetail(inner, row, turns, title, sid, paths.length);
+}
+
+function renderSessionDetail(inner, row, turns, title, sid, fileCount) {
+  if (!turns.length) {
+    inner.innerHTML = detailHead(title, sid, row) +
+      `<div class="modal-body"><div class="modal-note">No per-turn detail available for this session yet. Sidecars are written by the scanner — a brand-new session may not be indexed, or run <code>token-scanner.py --all</code> to backfill.</div></div>`;
+    return;
+  }
+
+  const total = turns.reduce((s, t) => s + turnCost(t), 0);
+  const maxCost = Math.max(...turns.map(turnCost), 1e-9);
+  const sums = turns.reduce((a, t) => {
+    a.i += t.i || 0; a.o += t.o || 0; a.r += t.r || 0; a.c += t.c || 0; return a;
+  }, { i: 0, o: 0, r: 0, c: 0 });
+  const firstT = turns[0].t, lastT = turns[turns.length - 1].t;
+  const durMin = (firstT && lastT) ? Math.round((new Date(lastT) - new Date(firstT)) / 60000) : 0;
+  const subCount = turns.filter(t => t._sub).length;
+
+  const stats = [
+    ['Turns', turns.length + (subCount ? ` (${subCount} sub)` : '')],
+    ['Total cost', fmtDollars(total)],
+    ['Duration', durMin >= 60 ? `${Math.floor(durMin / 60)}h ${durMin % 60}m` : `${durMin}m`],
+    ['Input', fmtTokens(sums.i)],
+    ['Output', fmtTokens(sums.o)],
+    ['Cache read', fmtTokens(sums.r)],
+    ['Cache write', fmtTokens(sums.c)],
+  ].map(([l, v]) => `<div class="st"><div class="l">${l}</div><div class="v">${v}</div></div>`).join('');
+
+  detailTurns = turns;
+  const rows = turns.map((t, i) => {
+    const c = turnCost(t);
+    const pct = Math.max(2, Math.round(c / maxCost * 100));
+    const tm = t.t ? new Date(t.t).toLocaleTimeString('en-US', { hour12: false, timeZone: 'America/Los_Angeles' }) : '--';
+    const subTag = t._sub ? '<span class="sub-tag">sub</span>' : '';
+    const hasContent = !!(t.think || t.text || (t.tools && t.tools.length));
+    return `<tr class="turn-row ${t._sub ? 'subagent' : ''}" data-ti="${i}">
+      <td class="caret-cell">${hasContent ? '▸' : ''}</td>
+      <td class="num">${i + 1}</td>
+      <td>${tm}${subTag}</td>
+      <td>${shortModel(t.m)}</td>
+      <td class="num">${fmtTokensShort(t.i)}</td>
+      <td class="num">${fmtTokensShort(t.o)}</td>
+      <td class="num">${fmtTokensShort(t.r)}</td>
+      <td class="num">${fmtTokensShort(t.c)}</td>
+      <td class="cost-cell"><span class="cost-col">${fmtDollars(c)}</span><div class="cost-bar"><div class="cost-bar-fill" style="width:${pct}%"></div></div></td>
+    </tr>`;
+  }).join('');
+
+  inner.innerHTML = detailHead(title, sid, row) + `
+    <div class="modal-body">
+      <div class="modal-stats">${stats}</div>
+      <table class="turns-table">
+        <thead><tr>
+          <th></th><th class="num">#</th><th>Time (PT)</th><th>Model</th>
+          <th class="num">Input</th><th class="num">Output</th>
+          <th class="num">Cache R</th><th class="num">Cache W</th><th>Cost</th>
+        </tr></thead>
+        <tbody>${rows}</tbody>
+      </table>
+      <div class="modal-note">${turns.length} turns across ${fileCount} file(s). Click a turn to expand its content (thinking, text, tool calls + results — truncated). Cost bar is relative to the most expensive turn.</div>
+    </div>`;
+}
+
+let detailTurns = [];
+
+// Truncated content already escaped for HTML at render time.
+function renderTurnContent(t) {
+  const parts = [];
+  if (t.think) parts.push(`<div class="tc tc-think">${escHtml(t.think)}</div>`);
+  if (t.text) parts.push(`<div class="tc tc-text">${escHtml(t.text)}</div>`);
+  for (const tool of (t.tools || [])) {
+    const arg = tool.s ? ` <span class="tc-targ">${escHtml(tool.s)}</span>` : '';
+    const res = tool.res ? `<div class="tc-res">${escHtml(tool.res)}</div>` : '';
+    parts.push(`<div class="tc tc-tool"><span class="tc-tname">${escHtml(tool.n || 'tool')}</span>${arg}${res}</div>`);
+  }
+  if (!parts.length) return '<div class="tc-empty">No content captured — older session, or a thinking-only husk from a desktop-launched run.</div>';
+  return parts.join('');
+}
+
+// Toggle a turn's content row (delegated; the table is rebuilt each open).
+function toggleTurnRow(tr) {
+  const next = tr.nextElementSibling;
+  if (next && next.classList.contains('turn-detail')) {
+    next.remove();
+    tr.classList.remove('expanded');
+    tr.querySelector('.caret-cell').textContent = '▸';
+    return;
+  }
+  const t = detailTurns[+tr.dataset.ti];
+  if (!t) return;
+  const det = document.createElement('tr');
+  det.className = 'turn-detail';
+  det.innerHTML = `<td colspan="9">${renderTurnContent(t)}</td>`;
+  tr.after(det);
+  tr.classList.add('expanded');
+  tr.querySelector('.caret-cell').textContent = '▾';
+}
+
+function detailHead(title, sid, row) {
+  const models = (row.models || []).map(shortModel).join(', ') || '--';
+  const when = row.first_ts ? new Date(row.first_ts).toLocaleString('en-US', { timeZone: 'America/Los_Angeles' }) : '--';
+  const prompt = row.first_prompt ? escHtml(cleanPrompt(row.first_prompt).slice(0, 100)) : '';
+  return `<div class="modal-head">
+    <div>
+      <h2>${title} <span style="color:var(--c-text-dim);font-weight:400">· ${sid}</span></h2>
+      <div class="sub">${models} · ${when}${prompt ? ' · ' + prompt : ''}</div>
+    </div>
+    <button class="modal-close" id="modal-close-btn" title="Close (Esc)">✕</button>
+  </div>`;
+}
+
+function closeSessionDetail() {
+  document.getElementById('detail-modal').classList.remove('open');
+}
+
+function fmtTokens(n) { if (n >= 1e9) return (n/1e9).toFixed(1)+'B'; if (n >= 1e6) return (n/1e6).toFixed(1)+'M'; if (n >= 1e3) return (n/1e3).toFixed(1)+'K'; return n.toString(); }
+function fmtTokensShort(n) { if (!n) return '--'; return fmtTokens(n); }
+function fmtDollars(n) { if (n >= 1000) return '$'+n.toFixed(0); if (n >= 10) return '$'+n.toFixed(1); if (n >= 0.01) return '$'+n.toFixed(2); return '<$0.01'; }
+function fmtNum(n) { return n.toLocaleString('en-US', { maximumFractionDigits: 0 }); }
+
+// A session dual-logged over SSH gets a second file under an ssh-<sessionid> slug
+// that carries no real project name — prefer any real slug over it.
+const SSH_SLUG = /^ssh-[0-9a-f]{8}-/;
+function preferProject(cur, next) {
+  if (!cur) return true;
+  if (SSH_SLUG.test(cur) && !SSH_SLUG.test(next)) return true;   // upgrade ssh -> real
+  if (!SSH_SLUG.test(cur) && SSH_SLUG.test(next)) return false;  // keep real over ssh
+  return true;  // otherwise last-seen wins (prior behavior)
+}
+
+function parseProject(p) {
+  // Returns { project: 'luthien-proxy', worktree: 'agile-tickling-pebble' } or { project: 'clai', worktree: null }
+  if (!p) return { project: '--', worktree: null };
+  let s = p.replace(/^-(?:home|Users)-[^-]+-?/, '');
+  if (!s) return { project: '~', worktree: null };
+
+  // Worktree patterns: --claude-worktrees-<name> or --worktrees-<name>
+  const wtMatch = s.match(/^(.+?)--(?:claude-)?worktrees-(.+)$/);
+  if (wtMatch) {
+    return { project: simplifyPath(wtMatch[1]), worktree: wtMatch[2] };
+  }
+  return { project: simplifyPath(s), worktree: null };
+}
+
+function simplifyPath(s) {
+  // projects-luthien-proxy → luthien-proxy, Desktop-upgrade → upgrade
+  return s.replace(/^projects-/, '').replace(/^Desktop-/, '');
+}
+
+function prettyProject(p) {
+  const { project, worktree } = parseProject(p);
+  return worktree ? `${project} (${worktree})` : project;
+}
+
+function baseProject(p) {
+  return parseProject(p).project;
+}
+
+function shortModel(m) {
+  // claude-opus-4-6 → opus-4.6
+  // claude-haiku-4-5-20251001 → haiku-4.5
+  // claude-3-5-sonnet-20241022 → sonnet-3.5
+  if (!m) return '--';
+  const newFmt = m.match(/claude-(\w+)-(\d+)-(\d+)(?:-\d+)?$/);
+  if (newFmt) return `${newFmt[1]}-${newFmt[2]}.${newFmt[3]}`;
+  const oldFmt = m.match(/claude-(\d+)-(\d+)-(\w+)-\d+$/);
+  if (oldFmt) return `${oldFmt[3]}-${oldFmt[1]}.${oldFmt[2]}`;
+  return m.replace('claude-', '');
+}
+
+function cleanPrompt(raw) {
+  if (!raw) return '';
+  let s = raw.replace(/^__\w+__\s*/, '');
+  s = s.replace(/<[a-z][\w-]*>[\s\S]*?<\/[a-z][\w-]*>/g, '');
+  s = s.replace(/^Read the pre-processed conversation transcript at:\s*\S+\s*/i, '');
+  s = s.replace(/^Current time:\s*[\d\-T:+Z]+\.\s*/i, '');
+  s = s.replace(/\s+/g, ' ').trim();
+  return s || '(internal)';
+}
+
+function escHtml(s) { return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;'); }
+
+function timeAgo(d) { const s = Math.floor((Date.now()-d.getTime())/1000); if(s<60)return 'just now'; if(s<3600)return Math.floor(s/60)+'m ago'; if(s<86400)return Math.floor(s/3600)+'h ago'; return Math.floor(s/86400)+'d ago'; }
+
+function comparator(sort) {
+  const dir = sort.dir === 'asc' ? 1 : -1;
+  const g = { time: s=>s.first_ts||'', project: s=>s.project||'', model: s=>s.models.join(',')||'', prompt: s=>s.first_prompt||'', calls: s=>s.api_calls, input: s=>s.input_tokens, output: s=>s.output_tokens, cache_read: s=>s.cache_read, cache_create: s=>s.cache_create, cost: s=>totalCost(s) }[sort.key] || (s=>s.first_ts||'');
+  return (a,b) => { const va=g(a),vb=g(b); return va<vb?-dir:va>vb?dir:0; };
+}
+
+// === URL State ===
+
+function stateToURL() {
+  const p = new URLSearchParams();
+  if (state.preset) p.set('preset', state.preset);
+  if (state.start) p.set('from', state.start.toISOString());
+  if (state.end) p.set('to', state.end.toISOString());
+  if (state.project) p.set('project', state.project);
+  if (state.model) p.set('model', state.model);
+  if (state.view !== 'tokens') p.set('view', state.view);
+  if (state.chartX !== 'date') p.set('x', state.chartX);
+  if (state.chartColor !== 'type') p.set('color', state.chartColor);
+  if (state.sort.key !== 'time' || state.sort.dir !== 'desc') p.set('sort', state.sort.key + ':' + state.sort.dir);
+  if (state.rollup === false) p.set('rollup', '0');
+  if (state.columns && JSON.stringify(state.columns) !== JSON.stringify(DEFAULT_VISIBLE)) p.set('cols', state.columns.join(','));
+  const qs = p.toString();
+  const url = qs ? '?' + qs : location.pathname;
+  history.replaceState(null, '', url);
+}
+
+function stateFromURL() {
+  const p = new URLSearchParams(location.search);
+  if (p.has('project')) state.project = p.get('project');
+  if (p.has('model')) state.model = p.get('model');
+  if (p.has('view')) state.view = p.get('view');
+  if (p.has('x')) state.chartX = p.get('x');
+  if (p.has('color')) state.chartColor = p.get('color');
+  if (p.has('sort')) {
+    const [k, d] = p.get('sort').split(':');
+    state.sort = { key: k, dir: d || 'desc' };
+  }
+  if (p.has('rollup')) state.rollup = p.get('rollup') !== '0';
+  if (p.has('cols')) state.columns = p.get('cols').split(',').filter(c => COL_MAP[c]);
+  // Return the preset or custom time range to apply after data loads
+  if (p.has('preset')) return { preset: p.get('preset') };
+  if (p.has('from') || p.has('to')) {
+    return {
+      from: p.has('from') ? new Date(p.get('from')) : new Date('2024-01-01'),
+      to: p.has('to') ? new Date(p.get('to')) : new Date(),
+    };
+  }
+  return { preset: 'week' };  // default
+}
+
+function syncUIFromState() {
+  document.getElementById('project-filter').value = state.project;
+  document.getElementById('model-filter').value = state.model;
+  document.getElementById('chart-x').value = state.chartX;
+  document.getElementById('chart-color').value = state.chartColor;
+  document.querySelectorAll('.toggle-group button[data-view]').forEach(b => b.classList.toggle('active', b.dataset.view === state.view));
+  document.getElementById('rollup-on').classList.toggle('active', state.rollup !== false);
+  document.getElementById('rollup-off').classList.toggle('active', state.rollup === false);
+  buildColumnPicker();
+}
+
+// Wrap refresh to also push URL state
+const _origRefresh = refresh;
+refresh = function() { _origRefresh(); stateToURL(); };
+
+// === Events ===
+
+document.querySelectorAll('[data-preset]').forEach(b => b.addEventListener('click', () => { state.preset = b.dataset.preset; applyPreset(b.dataset.preset); }));
+
+document.getElementById('time-start').addEventListener('change', e => { state.start = new Date(e.target.value); state.preset = null; document.querySelectorAll('[data-preset]').forEach(b=>b.classList.remove('active')); refresh(); });
+document.getElementById('time-end').addEventListener('change', e => { state.end = new Date(e.target.value); state.preset = null; document.querySelectorAll('[data-preset]').forEach(b=>b.classList.remove('active')); refresh(); });
+
+document.getElementById('project-filter').addEventListener('change', e => { state.project = e.target.value; refresh(); });
+document.getElementById('model-filter').addEventListener('change', e => { state.model = e.target.value; refresh(); });
+
+// Tokens/Cost toggle
+document.querySelectorAll('.toggle-group button[data-view]').forEach(b => b.addEventListener('click', () => {
+  document.querySelectorAll('.toggle-group button[data-view]').forEach(x=>x.classList.remove('active')); b.classList.add('active');
+  state.view = b.dataset.view; refresh();
+}));
+
+document.getElementById('chart-x').addEventListener('change', e => { state.chartX = e.target.value; renderMainChart(); stateToURL(); });
+document.getElementById('chart-color').addEventListener('change', e => { state.chartColor = e.target.value; renderMainChart(); stateToURL(); });
+
+// Rollup toggle
+document.getElementById('rollup-on').addEventListener('click', () => { state.rollup = true; document.getElementById('rollup-on').classList.add('active'); document.getElementById('rollup-off').classList.remove('active'); renderTable(); stateToURL(); });
+document.getElementById('rollup-off').addEventListener('click', () => { state.rollup = false; document.getElementById('rollup-off').classList.add('active'); document.getElementById('rollup-on').classList.remove('active'); renderTable(); stateToURL(); });
+
+// Column picker toggle
+document.getElementById('col-picker-btn').addEventListener('click', e => { e.stopPropagation(); document.getElementById('col-picker-menu').classList.toggle('open'); });
+document.addEventListener('click', () => document.getElementById('col-picker-menu').classList.remove('open'));
+document.getElementById('col-picker-menu').addEventListener('click', e => e.stopPropagation());
+
+// Row click → session detail modal
+document.getElementById('session-tbody').addEventListener('click', e => {
+  const tr = e.target.closest('tr[data-ri]');
+  if (!tr) return;
+  const row = tableRows[+tr.dataset.ri];
+  if (row) openSessionDetail(row);
+});
+
+// Expand/collapse a turn's content (delegated — table is rebuilt on each open)
+document.getElementById('detail-modal-inner').addEventListener('click', e => {
+  const tr = e.target.closest('tr.turn-row');
+  if (tr) toggleTurnRow(tr);
+});
+
+// Modal close: ✕ button, overlay backdrop, Esc
+document.getElementById('detail-modal').addEventListener('click', e => {
+  if (e.target.id === 'detail-modal' || e.target.id === 'modal-close-btn') closeSessionDetail();
+});
+document.addEventListener('keydown', e => { if (e.key === 'Escape') closeSessionDetail(); });
+
+// Table reset
+document.getElementById('table-reset').addEventListener('click', () => {
+  state.columns = null; state.colWidths = null; state.rollup = true; state.sort = { key: 'time', dir: 'desc' };
+  syncUIFromState(); renderTable(); stateToURL();
+});
+
+// === Init ===
+
+const initParams = stateFromURL();
+
+// Override loadData to apply URL state after data loads
+const _origLoadData = loadData;
+loadData = async function() {
+  initColors();
+  const [cacheResp, usageResp] = await Promise.all([
+    fetch('token-cache.json'),
+    fetch('anthropic-usage.json').catch(() => null),
+  ]);
+  rawData = await cacheResp.json();
+  if (usageResp && usageResp.ok) anthropicUsage = await usageResp.json();
+
+  buildSessions(rawData.sessions);
+  populateFilters();
+  syncUIFromState();
+
+  if (initParams.preset) {
+    applyPreset(initParams.preset);
+  } else {
+    state.start = initParams.from;
+    state.end = initParams.to;
+    state.preset = null;
+    syncTimeInputs();
+    refresh();
+  }
+};
+
+loadData();
+</script>
+</body>
+</html>

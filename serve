@@ -1,0 +1,28 @@
+#!/usr/bin/env bash
+# Scan Claude Code logs, then serve the dashboard locally.
+#
+# Usage: ./serve [PORT]        (default port 8787, binds to 127.0.0.1)
+#
+# Env:
+#   CLAUDE_DIR              where Claude Code writes JSONL logs (default ~/.claude)
+#   CLAUDE_TOKENS_DATA_DIR  where the cache + turn sidecars live
+#                           (default ~/.claude-token-dashboard/data)
+#   HOST                    bind address (default 127.0.0.1 — see the privacy note
+#                           in README before changing this)
+set -euo pipefail
+
+HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
+DATA_DIR="${CLAUDE_TOKENS_DATA_DIR:-$HOME/.claude-token-dashboard/data}"
+PORT="${1:-8787}"
+HOST="${HOST:-127.0.0.1}"
+
+echo "==> Scanning Claude Code logs..."
+python3 "$HERE/token-scanner.py"
+
+mkdir -p "$DATA_DIR"
+cp "$HERE/index.html" "$DATA_DIR/index.html"
+
+echo "==> Serving on http://$HOST:$PORT/"
+echo "    (Ctrl-C to stop. This exposes conversation content — see README.)"
+cd "$DATA_DIR"
+exec python3 -m http.server "$PORT" --bind "$HOST"

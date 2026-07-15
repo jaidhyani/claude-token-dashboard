@@ -1,0 +1,6 @@
+# Local data — cache, turn sidecars, and the staged copy of index.html.
+# These contain YOUR conversation content and usage; never commit them.
+/data/
+*.new
+*.bak
+__pycache__/
