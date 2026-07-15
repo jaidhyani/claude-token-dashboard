@@ -1,0 +1,156 @@
+#!/usr/bin/env python3
+"""Pull current Anthropic model prices from LiteLLM and update index.html.
+
+LiteLLM's model_prices_and_context_window.json is the de-facto machine-readable
+price registry (Anthropic itself publishes no such registry — the Models API
+returns capabilities and context windows but no dollars). This script reads the
+first-party Anthropic entries (litellm_provider == "anthropic") and regenerates
+the MODEL_PRICING block in index.html between the pricing-sync markers.
+
+Fields:
+  input, output, cache_read   <- straight from LiteLLM (x 1e6 -> $/MTok)
+  cache_create_5m             <- LiteLLM cache_creation_input_token_cost (the 5m write)
+  cache_create_1h             <- derived as 2 x input (LiteLLM has no 1h field;
+                                 Anthropic's 1h cache write is always 2x input)
+
+Default (dry run): fetch, regenerate, print a unified diff, exit without writing.
+  ./pricing-sync            # show what would change
+  ./pricing-sync --write    # apply it
+  ./pricing-sync --url URL  # use a different source JSON
+
+Zero dependencies (urllib from the stdlib).
+"""
+
+import argparse
+import datetime
+import difflib
+import json
+import re
+import sys
+import urllib.request
+from pathlib import Path
+
+LITELLM_URL = (
+    "https://raw.githubusercontent.com/BerriAI/litellm/main/"
+    "model_prices_and_context_window.json"
+)
+INDEX = Path(__file__).resolve().parent / "index.html"
+
+BEGIN = "// >>> pricing-sync:begin — generated from LiteLLM; run ./pricing-sync, don't hand-edit >>>"
+END = "// <<< pricing-sync:end <<<"
+
+# Matches an existing generated region (between markers) OR, on first run, a
+# hand-written `const MODEL_PRICING = {...};` plus any comment lines above it.
+REGION_RE = re.compile(
+    re.escape(BEGIN) + r".*?" + re.escape(END)
+    + r"|(?:^[ \t]*//[^\n]*\n)*^[ \t]*const MODEL_PRICING = \{.*?^[ \t]*\};",
+    re.S | re.M,
+)
+
+
+def fetch(url):
+    with urllib.request.urlopen(url, timeout=30) as r:
+        return json.load(r)
+
+
+def collect(data):
+    """{model_id: {input, output, cache_read, cache_create_5m, cache_create_1h}}
+    for every first-party Anthropic model with input+output prices."""
+    out = {}
+    for key, e in data.items():
+        if e.get("litellm_provider") != "anthropic":
+            continue
+        if not key.startswith("claude-"):
+            continue
+        inp, o = e.get("input_cost_per_token"), e.get("output_cost_per_token")
+        if inp is None or o is None:
+            continue
+        mtok = lambda v: round(v * 1e6, 4) if v is not None else None
+        input_ = mtok(inp)
+        cr = e.get("cache_read_input_token_cost")
+        cc5 = e.get("cache_creation_input_token_cost")
+        out[key] = {
+            "input": input_,
+            "output": mtok(o),
+            # cache_read / 5m write from LiteLLM when present, else Anthropic's
+            # fixed 0.1x / 1.25x multipliers.
+            "cache_read": mtok(cr) if cr is not None else round(input_ * 0.1, 4),
+            "cache_create_5m": mtok(cc5) if cc5 is not None else round(input_ * 1.25, 4),
+            # 1h write: LiteLLM has no field for it; always 2x input.
+            "cache_create_1h": round(input_ * 2, 4),
+        }
+    return out
+
+
+def num(v):
+    """Compact JS number: 12.5 not 12.5000, 20 not 20.0."""
+    v = round(float(v), 4)
+    return str(int(v)) if v == int(v) else ("%g" % v)
+
+
+def render(prices, today):
+    # Longest key first so a specific id (claude-opus-4-8) is matched by
+    # getPricing()'s substring test before any shorter prefix.
+    keys = sorted(prices, key=lambda k: (-len(k), k))
+    w = max(len(k) for k in keys) + 2
+    lines = [
+        BEGIN,
+        "// Per-model pricing, $ per 1M tokens (MTok). GENERATED — run ./pricing-sync, don't hand-edit.",
+        "// input/output/cache_read/5m-write from LiteLLM (litellm_provider=anthropic);",
+        "// 1h cache write derived as 2x input (LiteLLM has no 1h field).",
+        "// Source: BerriAI/litellm model_prices_and_context_window.json",
+        f"// Synced: {today}",
+        "const MODEL_PRICING = {",
+    ]
+    for k in keys:
+        p = prices[k]
+        key = f"'{k}':".ljust(w + 3)
+        lines.append(
+            f"  {key}{{ input: {num(p['input'])}, output: {num(p['output'])}, "
+            f"cache_read: {num(p['cache_read'])}, cache_create_5m: {num(p['cache_create_5m'])}, "
+            f"cache_create_1h: {num(p['cache_create_1h'])} }},"
+        )
+    lines.append("};")
+    lines.append(END)
+    return "\n".join(lines)
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Sync Claude pricing from LiteLLM into index.html")
+    ap.add_argument("--write", action="store_true", help="apply changes (default: dry-run diff)")
+    ap.add_argument("--url", default=LITELLM_URL, help="source pricing JSON URL")
+    args = ap.parse_args()
+
+    html = INDEX.read_text()
+    if not REGION_RE.search(html):
+        sys.exit("error: could not find the MODEL_PRICING block or pricing-sync markers in index.html")
+
+    print(f"Fetching {args.url} ...", file=sys.stderr)
+    prices = collect(fetch(args.url))
+    if not prices:
+        sys.exit("error: no first-party Anthropic prices found in source JSON")
+    print(f"Found {len(prices)} Anthropic models.", file=sys.stderr)
+
+    today = datetime.date.today().isoformat()
+    block = render(prices, today)
+    new_html = REGION_RE.sub(lambda _: block, html, count=1)
+
+    if new_html == html:
+        print("Already up to date — no changes.")
+        return
+
+    diff = difflib.unified_diff(
+        html.splitlines(keepends=True), new_html.splitlines(keepends=True),
+        fromfile="index.html", tofile="index.html (synced)",
+    )
+    sys.stdout.writelines(diff)
+
+    if args.write:
+        INDEX.write_text(new_html)
+        print(f"\n==> Wrote index.html ({len(prices)} models, synced {today}).")
+    else:
+        print("\n(dry run — re-run with --write to apply)")
+
+
+if __name__ == "__main__":
+    main()

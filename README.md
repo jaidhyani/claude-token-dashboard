@@ -45,17 +45,32 @@ because of this: the page and its data never leave your machine by default.
 
 ## Pricing
 
-Costs are computed client-side from a hand-maintained table in `index.html`
-(`MODEL_PRICING`), sourced from
-<https://platform.claude.com/docs/en/about-claude/pricing>. **Prices go stale.**
-The table is dated at the top of that block — check it against current pricing
-and edit if it's behind. A model with no entry falls back to a default tier
-(currently Opus-tier `$5/$25` per MTok), so an unrecognized new model shows an
-*approximate* cost, not an exact one.
+Costs are computed client-side from the `MODEL_PRICING` table in `index.html`.
+That table is **generated** — refresh it from [LiteLLM]'s price registry:
 
-> Anthropic does not publish a machine-readable price registry — the Models API
-> (`GET /v1/models`) returns capabilities and context windows but no dollars —
-> so this table is maintained by hand. PRs updating it are welcome.
+```sh
+./pricing-sync            # dry run: show a diff of what would change
+./pricing-sync --write    # apply it
+```
+
+`pricing-sync` reads LiteLLM's `model_prices_and_context_window.json`, keeps the
+first-party Anthropic entries, and rewrites the block between the
+`pricing-sync:begin`/`end` markers. `input` / `output` / `cache_read` / the 5-minute
+cache write come straight from LiteLLM; the 1-hour cache write is derived as
+`2 × input` (LiteLLM has no field for it, and Anthropic's 1h write is always 2×).
+Zero dependencies — just `urllib` from the stdlib. The table is stamped with the
+sync date at the top.
+
+**Why not read prices live from Anthropic?** Anthropic publishes no
+machine-readable price registry — the Models API (`GET /v1/models`) returns
+capabilities and context windows but no dollars. [LiteLLM] is the de-facto
+community registry everyone uses; it's comprehensive and current, but
+community-maintained, so `pricing-sync` shows you a diff to review rather than
+writing silently. A model with no entry falls back to a default tier (currently
+Opus-tier `$5/$25` per MTok), so an unrecognized new model shows an
+*approximate* cost, not an exact one — re-run `pricing-sync` when a new model ships.
+
+[LiteLLM]: https://github.com/BerriAI/litellm/blob/main/model_prices_and_context_window.json
 
 ## Configuration
 
@@ -81,7 +96,8 @@ and edit if it's behind. A model with no entry falls back to a default tier
 
 ## Limitations / notes
 
-- Pricing is a hand-maintained snapshot (see above).
+- Pricing is a point-in-time snapshot generated from LiteLLM; re-run
+  `./pricing-sync` to refresh it (see above).
 - The scanner is incremental by mtime; use `--all` to force a full re-scan.
 - Only Claude Code JSONL logs are read — not the Anthropic Console usage export.
   If a `anthropic-usage.json` file is present alongside the cache it's shown, but
