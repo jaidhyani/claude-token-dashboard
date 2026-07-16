@@ -12,6 +12,26 @@ only) and a browser.
 
 ![one-liner: git clone && ./serve](https://img.shields.io/badge/setup-git%20clone%20%26%26%20.%2Fserve-blue)
 
+## Screenshots
+
+Overview — 5-hour/weekly limit bars, token or cost tiles, a usage-over-time
+chart, and a sortable session table:
+
+![Token dashboard overview](docs/img/overview-tokens.png)
+
+Flip the toggle and the same view is priced in dollars, broken out by usage type
+(input / output / cache read / cache write):
+
+![Cost view](docs/img/overview-cost.png)
+
+Click any session for a per-turn breakdown — expand a turn to see its thinking,
+text, and tool calls, each with its own cost:
+
+![Per-session drill-down](docs/img/session-detail.png)
+
+> Screenshots are from a live instance; project names and prompt/response text
+> have been replaced with placeholders.
+
 ## Quick start
 
 ```sh
