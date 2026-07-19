@@ -25,4 +25,15 @@ cp "$HERE/index.html" "$DATA_DIR/index.html"
 echo "==> Serving on http://$HOST:$PORT/"
 echo "    (Ctrl-C to stop. This exposes conversation content — see README.)"
 cd "$DATA_DIR"
-exec python3 -m http.server "$PORT" --bind "$HOST"
+# no-cache → the browser revalidates every load (304 when unchanged), so a
+# git pull + re-serve never shows a stale dashboard out of the browser cache.
+exec python3 -c '
+import http.server, sys
+
+class Handler(http.server.SimpleHTTPRequestHandler):
+    def end_headers(self):
+        self.send_header("Cache-Control", "no-cache")
+        super().end_headers()
+
+http.server.test(HandlerClass=Handler, port=int(sys.argv[1]), bind=sys.argv[2])
+' "$PORT" "$HOST"
