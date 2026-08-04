@@ -11,6 +11,15 @@ from pathlib import Path
 
 # Where Claude Code writes its JSONL logs (override with CLAUDE_DIR).
 CLAUDE_DIR = Path(os.environ.get("CLAUDE_DIR", Path.home() / ".claude"))
+# Optional: Connectome agent homes (<dir>/<agent>/data/llm-calls.*.jsonl) — agents
+# built on Anima Labs' Connectome stack (connectome-host / agent-framework). If an
+# agent runs on the same subscription OAuth token as Claude Code, its spend draws
+# on the same pool — count it here or the session table under-reports. Harmless
+# when the directory doesn't exist. Override with CONNECTOME_AGENTS_DIR.
+AGENTS_DIR = Path(os.environ.get("CONNECTOME_AGENTS_DIR", Path.home() / "agents"))
+# A connectome agent is a daemon: one log file spans days of sporadic bursts. Split
+# on idle gaps so each row has a tight first/last ts, the way a CC session does.
+CONNECTOME_GAP_S = 1800
 # Where this tool writes its cache + turn sidecars. `serve` points the static
 # server here so index.html and the JSON sit side by side. Override with
 # CLAUDE_TOKENS_DATA_DIR.
@@ -369,6 +378,131 @@ def parse_jsonl(filepath):
     return result, turns
 
 
+# --- Connectome agents (<AGENTS_DIR>/<agent>/data/llm-calls.*.jsonl) ---
+# Every line is one billed call: {timestamp, kind, requestSummary, rawResponse}.
+# rawResponse carries the raw Anthropic response — same content-block shape as CC's
+# assistant messages, so harvest_content() works unchanged. Requests aren't logged,
+# so there are no tool_results and no user prompt; the row label is the burst's
+# first reply instead.
+
+
+def connectome_key(agent, filepath, start_ts):
+    """Cache key for one burst. No '/' in it, so turns_id() (both languages) falls
+    back to 'whole string' and the sidecar id is stable."""
+    return f"connectome:{agent}:{os.path.basename(filepath)}#{start_ts}"
+
+
+def _connectome_label(turns):
+    """Row label for a burst: its first reply text, else its first tool call.
+    Skips JSON/code payloads first — background classifier calls answer in
+    fenced JSON, and their blob is a worse label than the agent's own prose."""
+    texts = [t["text"].replace("\n", " ").strip() for t in turns if t.get("text")]
+    prose = [x for x in texts if not x.startswith(("```", "[", "{"))]
+    for x in prose or texts:
+        return "reply: " + _trunc(x, 200)
+    for t in turns:
+        for tool in t.get("tools", []):
+            return "tool: " + _trunc(f"{tool.get('n', '')} {tool.get('s', '')}", 200)
+    return None
+
+
+def parse_connectome_file(filepath, agent):
+    """Split one llm-calls log into idle-gap bursts. Yields (key, entry, turns)."""
+    calls = []
+    with open(filepath) as f:
+        for line in f:
+            try:
+                obj = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            raw = obj.get("rawResponse") or {}
+            usage = raw.get("usage")
+            ts = obj.get("timestamp")
+            if not usage or not ts:
+                continue
+            model = raw.get("model") or (obj.get("requestSummary") or {}).get("model", "")
+            cache_detail = usage.get("cache_creation") or {}
+            turn = {
+                "t": ts,
+                "m": model,
+                "i": usage.get("input_tokens", 0),
+                "o": usage.get("output_tokens", 0),
+                "r": usage.get("cache_read_input_tokens", 0),
+                "c": usage.get("cache_creation_input_tokens", 0),
+            }
+            if cache_detail.get("ephemeral_5m_input_tokens"):
+                turn["c5"] = cache_detail["ephemeral_5m_input_tokens"]
+            if cache_detail.get("ephemeral_1h_input_tokens"):
+                turn["c1"] = cache_detail["ephemeral_1h_input_tokens"]
+            harvest_content(turn, raw.get("content"), {})
+            calls.append(turn)
+
+    calls.sort(key=lambda t: t["t"])
+
+    bursts = []
+    for turn in calls:
+        when = _parse_ts(turn["t"])
+        if bursts and when is not None and bursts[-1][1] is not None \
+                and (when - bursts[-1][1]) <= CONNECTOME_GAP_S:
+            bursts[-1][0].append(turn)
+            bursts[-1][1] = when
+        else:
+            bursts.append([[turn], when])
+
+    for turns, _last in bursts:
+        meta = {
+            # Readable handle, not a uuid — the frontend leaves non-uuid ids whole.
+            "session_id": f"{agent}@{turns[0]['t'][:16]}Z",
+            "project": f"connectome-{agent}",
+            "first_ts": turns[0]["t"],
+            "last_ts": turns[-1]["t"],
+            "version": None,
+            "entrypoint": "connectome",
+            "first_prompt": _connectome_label(turns),
+        }
+        yield connectome_key(agent, filepath, turns[0]["t"]), aggregate_from_turns(meta, turns), turns
+
+
+def _parse_ts(ts):
+    """ISO-8601 Z timestamp -> epoch seconds; None if unparseable."""
+    try:
+        from datetime import datetime
+        return datetime.fromisoformat(ts.replace("Z", "+00:00")).timestamp()
+    except (ValueError, AttributeError):
+        return None
+
+
+def scan_connectome(cache, scan_all):
+    """Refresh connectome bursts for every agent log touched since the last pass."""
+    high_water = 0 if scan_all else cache.get("last_connectome_mtime", 0)
+    new_high_water = high_water
+    files = sorted(glob.glob(str(AGENTS_DIR / "*" / "data" / "llm-calls.*.jsonl")))
+    scanned = 0
+
+    for filepath in files:
+        try:
+            mtime = os.path.getmtime(filepath)
+        except OSError:
+            continue
+        if mtime <= high_water:
+            continue
+        agent = Path(filepath).parent.parent.name
+        # Drop this file's old bursts first: appending can extend the trailing one,
+        # so rewriting in place beats leaving a stale duplicate behind.
+        prefix = f"connectome:{agent}:{os.path.basename(filepath)}#"
+        for k in [k for k in cache["sessions"] if k.startswith(prefix)]:
+            del cache["sessions"][k]
+
+        for key, entry, turns in parse_connectome_file(filepath, agent):
+            cache["sessions"][key] = entry
+            write_turns_sidecar(key, turns)
+        new_high_water = max(new_high_water, mtime)
+        scanned += 1
+
+    cache["last_connectome_mtime"] = new_high_water
+    return scanned, len(files)
+
+
 def main():
     # --all re-scans every file regardless of mtime (backfills turn sidecars) and
     # rebuilds message ownership from scratch (deterministic: oldest file wins).
@@ -407,6 +541,10 @@ def main():
 
     if not to_scan:
         print(f"Nothing new (high water: {high_water})", file=sys.stderr)
+        conn_scanned, conn_total = scan_connectome(cache, scan_all)
+        if conn_scanned:
+            print(f"Connectome: {conn_scanned} of {conn_total} agent logs", file=sys.stderr)
+            save_cache(cache)
         total = len(cache["sessions"])
         print(f"{total} sessions cached", file=sys.stderr)
         return
@@ -450,11 +588,13 @@ def main():
             print(f"  ...{scanned}/{len(to_scan)}", file=sys.stderr)
 
     cache["last_scan_mtime"] = new_high_water
+    conn_scanned, conn_total = scan_connectome(cache, scan_all)
     save_cache(cache)
     save_owner(owner_files, owner)
 
     total = len(cache["sessions"])
-    print(f"Done. Scanned {scanned}, total cached: {total}", file=sys.stderr)
+    print(f"Done. Scanned {scanned} CC + {conn_scanned} of {conn_total} connectome logs, "
+          f"total cached: {total}", file=sys.stderr)
 
 
 if __name__ == "__main__":

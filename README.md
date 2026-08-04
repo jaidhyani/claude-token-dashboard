@@ -43,6 +43,11 @@ cd claude-token-dashboard
 Then open <http://127.0.0.1:8787/>. That's it — `./serve` scans your logs and
 starts a local static server. Re-run it any time to refresh.
 
+**Even lazier:** point your agent (Claude Code, Codex, …) at
+[AGENTS.md](AGENTS.md) — e.g. *"set up
+https://github.com/jaidhyani/claude-token-dashboard, follow its AGENTS.md"* —
+and it handles clone → serve → verify and hands you the URL.
+
 Prefer to drive it yourself?
 
 ```sh
@@ -98,9 +103,28 @@ Opus-tier `$5/$25` per MTok), so an unrecognized new model shows an
 | ------------------------ | --------------------------------- | ------------------------------------- |
 | `CLAUDE_DIR`             | `~/.claude`                       | Where Claude Code writes JSONL logs   |
 | `CLAUDE_TOKENS_DATA_DIR` | `~/.claude-token-dashboard/data`  | Where the cache + sidecars are written |
+| `CONNECTOME_AGENTS_DIR`  | `~/agents`                        | Where Connectome agent homes live (see below) |
 | `HOST`                   | `127.0.0.1`                       | `serve` bind address (see privacy note) |
 
 `./serve [PORT]` — port defaults to `8787`.
+
+## Connectome agents (optional)
+
+If you run persistent agents built on Anima Labs'
+[Connectome](https://github.com/anima-research/connectome-host) stack, they log
+one line per billed API call to `<agent-home>/data/llm-calls.*.jsonl`. When an
+agent runs on the same subscription OAuth token as Claude Code, that spend
+draws on the same usage pool — so the scanner counts it too, automatically,
+for every agent home under `CONNECTOME_AGENTS_DIR` (default `~/agents`).
+
+A connectome agent is a daemon whose one log file spans days of sporadic
+activity, so the scanner splits it into **bursts** on 30-minute idle gaps —
+each burst becomes a session-like row (project `connectome-<agent>`, a
+readable `<agent>@<start>` id, entrypoint `connectome`). Connectome logs
+record responses but not requests, so these rows have no user prompt (the
+label is the burst's first non-JSON reply) and their drill-down turns have no
+tool-result previews. If the directory doesn't exist, all of this is a silent
+no-op.
 
 ## How it works
 
@@ -119,7 +143,8 @@ Opus-tier `$5/$25` per MTok), so an unrecognized new model shows an
 - Pricing is a point-in-time snapshot generated from LiteLLM; re-run
   `./pricing-sync` to refresh it (see above).
 - The scanner is incremental by mtime; use `--all` to force a full re-scan.
-- Only Claude Code JSONL logs are read — not the Anthropic Console usage export.
+- Only Claude Code JSONL logs (plus optional Connectome agent logs, above) are
+  read — not the Anthropic Console usage export.
   If a `anthropic-usage.json` file is present alongside the cache it's shown, but
   producing it is out of scope here.
 

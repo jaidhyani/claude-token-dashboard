@@ -653,7 +653,7 @@ function renderMainChart() {
   const labels = sortedX.map(x => {
     if (xAxis === 'date') { const d = new Date(x + 'T00:00:00Z'); return d.toLocaleDateString('en-US', { month: 'short', day: 'numeric', timeZone: 'UTC' }); }
     if (xAxis === 'project') return prettyProject(x);
-    if (xAxis === 'session' || xAxis === 'parent') return x.slice(0, 8) + '...';
+    if (xAxis === 'session' || xAxis === 'parent') return UUID_HEAD.test(x) ? x.slice(0, 8) + '...' : x;
     return x;
   });
 
@@ -691,9 +691,9 @@ function getGroupValues(entry, dimension) {
 
 const ALL_COLUMNS = [
   { id: 'time',         label: 'Time',         width: 120, default: true,  get: s => { const t = s.first_ts ? new Date(s.first_ts) : null; return t ? t.toLocaleString('en-US', { month:'short', day:'numeric', hour:'numeric', minute:'2-digit', timeZone:'America/Los_Angeles' }) : '--'; }, sort: s => s.first_ts || '' },
-  { id: 'session_id',   label: 'Session ID',   width: 100, default: false, get: s => s.session_id ? s.session_id.slice(0,8) : '--', sort: s => s.session_id || '', cls: '' },
+  { id: 'session_id',   label: 'Session ID',   width: 100, default: false, get: s => shortSid(s.session_id), sort: s => s.session_id || '', cls: '' },
   { id: 'is_subagent',  label: 'Subagent',     width: 70,  default: false, get: s => s._isSubagent ? 'yes' : 'no', sort: s => s._isSubagent ? 1 : 0 },
-  { id: 'root_session', label: 'Root Session',  width: 100, default: false, get: s => s._parentSession ? s._parentSession.slice(0,8) : '--', sort: s => s._parentSession || '' },
+  { id: 'root_session', label: 'Root Session',  width: 100, default: false, get: s => shortSid(s._parentSession), sort: s => s._parentSession || '' },
   { id: 'project',      label: 'Project',      width: 110, default: true,  get: s => prettyProject(s.project), sort: s => s.project || '' },
   { id: 'model',        label: 'Model',        width: 90,  default: true,  get: s => s.models.length ? s.models.map(shortModel).join('<br>') : '--', sort: s => s.models.join(',') || '', html: true },
   { id: 'prompt',       label: 'First Prompt',  width: 250, default: true,  get: s => escHtml(cleanPrompt(s.first_prompt).slice(0, 120)), sort: s => s.first_prompt || '', cls: 'col-prompt', html: true, title: s => s.first_prompt || '' },
@@ -873,7 +873,7 @@ async function openSessionDetail(row) {
   const overlay = document.getElementById('detail-modal');
   const inner = document.getElementById('detail-modal-inner');
   const title = prettyProject(row.project);
-  const sid = row.session_id ? row.session_id.slice(0, 8) : '--';
+  const sid = shortSid(row.session_id);
 
   overlay.classList.add('open');
   inner.innerHTML = `<div class="modal-loading">Loading ${paths.length} file(s)…</div>`;
@@ -1047,6 +1047,14 @@ function prettyProject(p) {
 
 function baseProject(p) {
   return parseProject(p).project;
+}
+
+// CC session ids are uuids — 8 chars is a fine handle. Connectome burst ids are
+// already short and readable (`<agent>@<start>`), so leave those whole.
+const UUID_HEAD = /^[0-9a-f]{8}-/;
+function shortSid(sid) {
+  if (!sid) return '--';
+  return UUID_HEAD.test(sid) ? sid.slice(0, 8) : sid;
 }
 
 function shortModel(m) {
