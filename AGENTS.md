@@ -87,6 +87,43 @@ automatically and shows each agent's usage as `connectome-<agent>` project rows,
 split into idle-gap bursts. Nothing to configure when the logs are under
 `~/agents`; it's a silent no-op when the directory doesn't exist.
 
+## Continuous updates (optional)
+
+By default the data refreshes only when `./serve` (re)runs. If the user wants
+the dashboard to stay current on its own, set up two things:
+
+1. **A periodic scan.** The scan is incremental and cheap, so a cron entry is
+   plenty. Add (via `crontab -e`, or `crontab -l | { cat; echo '...'; } | crontab -`):
+
+   ```
+   */15 * * * * python3 /FULL/PATH/TO/claude-token-dashboard/token-scanner.py >/dev/null 2>&1
+   ```
+
+   Use absolute paths — cron's PATH is minimal. If the user overrides
+   `CLAUDE_DIR` / `CLAUDE_TOKENS_DATA_DIR` / `CONNECTOME_AGENTS_DIR`, set them
+   in the crontab line itself (`VAR=x VAR2=y python3 ...`); cron won't inherit
+   them from a shell profile.
+
+2. **A long-running server.** A running `./serve` already picks up new scans —
+   the page fetches `token-cache.json` fresh on every load (`no-cache`), so
+   only the *serving* needs to persist. Simplest portable form:
+
+   ```sh
+   nohup ./serve >/tmp/claude-token-dashboard.log 2>&1 &
+   ```
+
+   For boot persistence, use the platform's native supervisor — a `launchd`
+   user agent on macOS, a systemd user unit on Linux (`Restart=on-failure`,
+   `ExecStart=/FULL/PATH/serve`). Keep the bind on `127.0.0.1` either way.
+
+   Note `serve` also runs a scan at startup, so under a supervisor that
+   restarts it, step 1 is belt-and-suspenders — still worth having, since a
+   long-lived server process never rescans on its own.
+
+**Verify:** after the next quarter-hour boundary,
+`ls -l` the cache (default `~/.claude-token-dashboard/data/token-cache.json`)
+and confirm its mtime advanced without anyone running the scanner by hand.
+
 ## Troubleshooting
 
 - **Empty `sessions`** — the machine has no Claude Code logs at `CLAUDE_DIR`.
